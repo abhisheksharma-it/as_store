@@ -11,6 +11,7 @@ from django.db import transaction
 from .models import Order, OrderItem, ShippingAddress
 from .serializers import OrderSerializer, ShippingAddressSerializer
 from catalog.models import Product
+from cart.models import CartItem
 
 env_path = Path(__file__).resolve().parent.parent / '.env'
 if env_path.exists():
@@ -24,6 +25,10 @@ RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 
 FREE_SHIPPING_THRESHOLD = Decimal("4999.00")
 STANDARD_SHIPPING_FEE = Decimal("199.00")
+
+def _clear_user_cart(user):
+    CartItem.objects.filter(cart__user=user).delete()
+
 
 
 class CheckoutAPIView(APIView):
@@ -266,6 +271,7 @@ class VerifyPaymentView(APIView):
 
             order.status = 'Paid'
             order.save()
+            _clear_user_cart(request.user)
 
             return Response({
                 "message": "Payment verified securely!",

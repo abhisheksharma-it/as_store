@@ -135,8 +135,8 @@ const Checkout = () => {
       const orderId = orderResponse.data.order.id;
 
       if (paymentMethod === 'COD') {
-        alert("Order Placed Successfully via Cash on Delivery!");
         clearCart();
+        alert("Order Placed Successfully via Cash on Delivery!");
         navigate('/account');
         return; 
       }
@@ -162,8 +162,8 @@ const Checkout = () => {
                       razorpay_signature: response.razorpay_signature,
                       status: 'success' 
                   });
-                  alert("Payment Successful!");
-                  clearCart(); 
+                  clearCart();
+                  alert("Payment Successful!"); 
                   navigate('/account'); 
               } catch (verifyErr) {
                   alert("Payment verification failed at backend.");
