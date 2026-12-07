@@ -13,7 +13,7 @@ from as_project.media_utils import resolve_media_url
 from catalog.models import Product
 
 MAX_IMAGE_BASE64_LENGTH = 7_000_000  # ~5MB image size limit
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_ENDPOINT = (
     f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
 )
@@ -143,11 +143,8 @@ class AIStylistView(APIView):
                     parts.append({"inlineData": {"mimeType": mime_type, "data": image_base64}})
 
                 payload = {
-                    "contents": [{"parts": parts}],
-                    "generationConfig": {
-                        "responseMimeType": "application/json",
-                        "thinkingConfig": {"thinkingBudget": 0},
-                    },
+                    "contents": [{"role": "user", "parts": parts}],
+                    "generationConfig": {"responseMimeType": "application/json"},
                 }
                 req = urllib.request.Request(
                     GEMINI_ENDPOINT,
@@ -162,8 +159,13 @@ class AIStylistView(APIView):
                     raw_text = result["candidates"][0]["content"]["parts"][0]["text"].strip()
                     raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text)
                     ai_json = json.loads(raw_text)
-                    reply_text = ai_json.get("reply") or reply_text
-                    rec_ids = [int(pid) for pid in ai_json.get("product_ids", [])]
+                    if isinstance(ai_json, dict):
+                        reply_text = ai_json.get("reply") or reply_text
+                        for pid in ai_json.get("product_ids", []):
+                            try:
+                                rec_ids.append(int(pid))
+                            except (TypeError, ValueError):
+                                pass
             except urllib.error.HTTPError as e:
                 err_body = e.read().decode("utf-8", errors="ignore")
                 print(f"Multimodal AI HTTP {e.code}: {err_body}")
