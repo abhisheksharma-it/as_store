@@ -69,7 +69,7 @@ class AIStylistView(APIView):
         catalog_by_id = {p["id"]: p for p in catalog}
         recommended = [catalog_by_id[pid] for pid in rec_ids if pid in catalog_by_id][:4]
 
-        if not recommended:
+        if ai_reply is None and not recommended:
             fallback_ids = smart_fallback(prompt, catalog)
             recommended = [catalog_by_id[pid] for pid in fallback_ids if pid in catalog_by_id]
 

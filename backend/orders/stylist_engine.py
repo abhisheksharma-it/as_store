@@ -101,12 +101,16 @@ def query_groq_stylist(prompt, llm_catalog, visual_cues, api_key):
 
     system_msg = (
         "You are the luxury AI Visual Stylist for A&S Store (minimalist, editorial tone like H&M/Zara). "
-        "Match the user's request, strict price/budget constraints, category intent, and any visual color cues "
-        f"strictly against this live Catalog JSON: {json.dumps(llm_catalog)}. "
-        "Only return product IDs that genuinely match the request (1 to 4 IDs). "
+        "Match the user's request, budget constraints, category intent, and any visual color cues "
+        f"against this live Catalog JSON: {json.dumps(llm_catalog)}. "
+        "Rules: "
+        "1) If an exact color match isn't available for an outfit photo, recommend 1-3 complementary or "
+        "contrast apparel/fragrance pieces from the catalog that pair well with the palette. "
+        "2) Never recommend Home/Decor items (like cushions) for clothing/outfit queries unless asked. "
+        "3) Always reference only the product_ids you return. "
         'Respond strictly as valid JSON: {"reply": "1-2 concise styling sentences", "product_ids": [1, 2]}'
     )
-    user_parts = [prompt or "Find matching pieces for this uploaded outfit."]
+    user_parts = [prompt or "Find matching or complementary apparel pieces for this uploaded outfit."]
     if visual_cues:
         user_parts.append(visual_cues)
 
