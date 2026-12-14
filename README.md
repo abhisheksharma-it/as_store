@@ -1,43 +1,105 @@
-# A&S STUDIO — Luxury E-Commerce Platform
+# A&S — Full-Stack Luxury E-Commerce Platform
 
-> A production-grade, full-stack e-commerce web application featuring high-concurrency database locking, cryptographically secure Razorpay payments, automated inventory restocking, and an AI-powered RAG styling concierge.
-
----
-
-## 🛠️ Tech Stack & Architecture
-
-- **Frontend:** React (Vite), Tailwind CSS v4, Zustand (State Management), Lucide Icons, Axios (with JWT Auth & 401 Logout Interceptor).
-- **Backend:** Python, Django, Django REST Framework (DRF), SimpleJWT Authentication.
-- **Database & Concurrency:** PostgreSQL (with atomic row-level locking `select_for_update`).
-- **Payment Gateway:** Razorpay API (HMAC-SHA256 Signature Verification).
-- **Artificial Intelligence:** Google Gemini 2.5 Flash API (Database-Grounded RAG Shopping Concierge).
+A production-deployed luxury fashion & lifestyle e-commerce platform inspired by minimalist editorial retail aesthetics (H&M / Zara), engineered with **React.js**, **Tailwind CSS v4**, **Django REST Framework**, **PostgreSQL (Neon)**, **Razorpay**, **Cloudinary**, and an **AI Visual Stylist & Lens**.
 
 ---
 
-## 🚀 Core Engineering Highlights
+## Live Deployment
 
-1. **FinTech-Grade Security & Tamper-Proof Checkout:**
-   * Eliminates client-side price manipulation by enforcing strict server-side product price validation directly from the PostgreSQL database.
-   * Cryptographically verifies Razorpay payment signatures (frontend-triggered) to prevent fraudulent payload injections.
-   
-2. **ACID Transactions & Race Condition Handling:**
-   * Utilizes Django's `transaction.atomic()` alongside `select_for_update()` to prevent inventory overselling during simultaneous checkouts or return restocks.
-   
-3. **End-to-End Post-Purchase Lifecycle:**
-   * Complete secure order workflow: `Pending` ➔ `Paid` / `COD` ➔ `Return Requested` (with automated database inventory restocking).
-   
-4. **RAG-Grounded AI Personal Stylist:**
-   * Custom-built shopping assistant that reads live in-stock catalog records and provides context-aware outfit recommendations with direct clickable product cards.
-   * **API Abuse Prevention:** Secured with DRF rate-limiting (Throttling) to strictly control anonymous and user-level Gemini API quota consumption.
+| Service | URL |
+| :--- | :--- |
+| **Live Storefront (Frontend)** | [https://as-store-frontend.onrender.com](https://as-store-frontend.onrender.com) |
+| **REST API (Backend)** | [https://as-store-backend.onrender.com](https://as-store-backend.onrender.com) |
+| **Swagger API Docs** | [https://as-store-backend.onrender.com/swagger/](https://as-store-backend.onrender.com/swagger/) |
+| **ReDoc API Docs** | [https://as-store-backend.onrender.com/redoc/](https://as-store-backend.onrender.com/redoc/) |
 
-5. **Optimized Performance:**
-   * Eliminated N+1 query bottlenecks using Django's `select_related` and `prefetch_related` join optimizations for nested API payloads.
+> **Reviewer Notes:**
+> - **Cold Start:** Hosted on Render Free Tier — the first API request after inactivity may take ~30–50 seconds to wake the backend instance.
+> - **Quick Checkout Test:** Register a fresh account directly on the storefront (instant signup, no email gate). At checkout, choose **Razorpay (Test Mode)** and use test UPI ID **`success@razorpay`**, or place an instant **Cash on Delivery (COD)** order.
+> - **Curated Catalog:** Populated with 5 curated items across `Ladies`, `Men`, `Kids`, `Home`, and `Beauty` for streamlined portfolio review.
 
 ---
 
-## ⚙️ Quick Start & Local Development
+## Key Features & Engineering Highlights
 
-### 1. Clone Repository
+- **AI Visual Stylist & Outfit Lens:** Integrated with **Groq API** (`openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback) and server-side **Pillow (`PIL`) RGB palette extraction** to analyze uploaded outfit photos and return budget-aware, complementary catalog recommendations in strict JSON.
+- **Transactional Checkout & Inventory Integrity:** Atomic order creation with database-level stock locking, Razorpay HMAC payment signature verification, automatic cart clearing on order confirmation, and order history tracking.
+- **Persistent Cart & Wishlist Sync:** Zustand state management synced with PostgreSQL cart/wishlist endpoints, accurate `discount_price || price` calculations across UI and backend, and idempotent wishlist toggling.
+- **JWT Authentication & API Security:** `SimpleJWT` token authentication with automatic frontend `401` logout interceptor, DRF rate throttling on AI endpoints, and environment-isolated secrets.
+- **Cloud Media & Docs:** Automated product media delivery via **Cloudinary** and interactive OpenAPI documentation via **drf-yasg (Swagger & ReDoc)**.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React.js (Vite), Tailwind CSS v4, Zustand, React Router, Axios, Lucide React |
+| **Backend** | Python, Django, Django REST Framework, SimpleJWT, Gunicorn, Pillow, drf-yasg |
+| **Database & Storage** | PostgreSQL (Neon), Cloudinary |
+| **Payments & AI** | Razorpay Payment Gateway, Groq API (`openai/gpt-oss-20b` / `qwen/qwen3.8-27b`) |
+| **Deployment** | Render (Static Site + Python Web Service) |
+
+---
+
+## Local Setup
+
+### 1. Clone the Repository
 ```bash
 git clone [https://github.com/abhisheksharma-it/as_store.git](https://github.com/abhisheksharma-it/as_store.git)
 cd as_store
+```
+
+### 2. Backend Setup (Django + PostgreSQL)
+```bash
+cd backend
+python -m venv env
+
+# Windows
+env\Scripts\activate
+# macOS / Linux
+source env/bin/activate
+
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Update `backend/.env` with your PostgreSQL, Cloudinary, Razorpay (Test), and Groq credentials, then run migrations:
+
+```bash
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+```
+
+Backend runs at `http://127.0.0.1:8000` (Swagger UI at `http://127.0.0.1:8000/swagger/`).
+
+### 3. Frontend Setup (React + Vite)
+```bash
+cd ../frontend
+npm install
+npm run dev
+```
+
+Frontend runs at `http://localhost:5173`. Set `VITE_API_BASE_URL=http://127.0.0.1:8000` in `frontend/.env` for local backend targeting.
+
+---
+
+## Core API Endpoints
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/accounts/register/` | Register a new customer account |
+| `POST` | `/api/token/` | Obtain JWT access & refresh tokens |
+| `GET` | `/api/catalog/latest-products/` | Fetch curated storefront products |
+| `GET/POST` | `/api/cart/` | Retrieve or mutate persistent user cart |
+| `POST` | `/api/wishlist/toggle/` | Idempotent add/remove product from wishlist |
+| `POST` | `/api/orders/create/` | Create COD / Razorpay order with stock validation |
+| `POST` | `/api/orders/verify-payment/` | Verify Razorpay signature and confirm order |
+| `POST` | `/api/orders/ai-stylist/` | Text & outfit-photo AI stylist recommendations |
+
+---
+
+## Author
+
+**Abhishek Sharma** — [GitHub](https://github.com/abhisheksharma-it) | [Portfolio](https://abhisheksharma.is-a.dev)
