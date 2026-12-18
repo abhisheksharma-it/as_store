@@ -1,31 +1,37 @@
-// src/components/ui/CartPage.jsx
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useCartStore } from '../../store/cartStore';
+import {
+  FREE_SHIPPING_THRESHOLD,
+  calculateShippingFee,
+  getEffectivePrice,
+} from '../../utils/pricing';
 import CartItemRow from './CartItemRow';
 import FreeShippingBar from './FreeShippingBar';
 
 export default function CartPage() {
   const { cart, removeFromCart, updateQuantity, fetchCart } = useCartStore();
+  const items = Array.isArray(cart) ? cart : [];
 
   useEffect(() => {
     if (fetchCart) fetchCart();
   }, [fetchCart]);
 
-  const subtotal = cart.reduce((total, item) => {
-    const prod = item.product || item;
-    return total + (Number(prod.price) || 0) * (Number(item.quantity) || 1);
-  }, 0);
+  const subtotal = items.reduce(
+    (total, item) => total + getEffectivePrice(item) * (Number(item.quantity) || 1),
+    0
+  );
 
-  const shippingThreshold = 1999;
-  const shipping = subtotal === 0 ? 0 : subtotal >= shippingThreshold ? 0 : 199;
+  const shipping = calculateShippingFee(subtotal);
   const total = subtotal + shipping;
 
-  if (!cart || cart.length === 0) {
+  if (items.length === 0) {
     return (
       <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4">
-        <h1 className="text-xl font-light tracking-[0.25em] uppercase mb-8 text-center">Your bag is empty</h1>
+        <h1 className="text-xl font-light tracking-[0.25em] uppercase mb-8 text-center">
+          Your bag is empty
+        </h1>
         <Link
           to="/"
           className="bg-white text-black text-xs font-bold uppercase tracking-[0.2em] py-4 px-12 hover:bg-neutral-200 transition-colors"
@@ -44,14 +50,14 @@ export default function CartPage() {
         </h1>
 
         <div className="mb-10 border border-[#222]">
-          <FreeShippingBar subtotal={subtotal} threshold={shippingThreshold} />
+          <FreeShippingBar subtotal={subtotal} threshold={FREE_SHIPPING_THRESHOLD} />
         </div>
 
         <div className="flex flex-col lg:flex-row gap-12 lg:gap-16">
           <div className="w-full lg:w-[65%] flex flex-col gap-8">
-            {cart.map((item, index) => (
+            {items.map((item, index) => (
               <CartItemRow
-                key={`${item.id || index}`}
+                key={item.id || `${item.product?.id || item.product_id}-${item.size || 'Standard'}-${index}`}
                 item={item}
                 onUpdateQuantity={updateQuantity}
                 onRemove={removeFromCart}
