@@ -16,17 +16,17 @@ A production-deployed luxury fashion & lifestyle e-commerce platform inspired by
 > **Reviewer Notes:**
 > - **Cold Start:** Hosted on Render Free Tier — the first API request after inactivity may take ~30–50 seconds to wake the backend instance.
 > - **Quick Checkout Test:** Register a fresh account directly on the storefront (instant signup, no email gate). At checkout, choose **Razorpay (Test Mode)** and use test UPI ID **`success@razorpay`**, or place an instant **Cash on Delivery (COD)** order.
-> - **Curated Catalog:** Populated with 5 curated items across `Ladies`, `Men`, `Kids`, `Home`, and `Beauty` for streamlined portfolio review.
+> - **Curated Catalog:** Populated with curated items across `Ladies`, `Men`, `Kids`, `Home`, and `Beauty` for streamlined portfolio review.
 
 ---
 
 ## Key Features & Engineering Highlights
 
 - **AI Visual Stylist & Outfit Lens:** Integrated with **Groq API** (`openai/gpt-oss-20b` with `openai/gpt-oss-120b` fallback) and server-side **Pillow (`PIL`) RGB palette extraction** to analyze uploaded outfit photos and return budget-aware, complementary catalog recommendations in strict JSON.
-- **Transactional Checkout & Inventory Integrity:** Atomic order creation with database-level stock locking, Razorpay HMAC payment signature verification, automatic cart clearing on order confirmation, and order history tracking.
-- **Persistent Cart & Wishlist Sync:** Zustand state management synced with PostgreSQL cart/wishlist endpoints, accurate `discount_price || price` calculations across UI and backend, and idempotent wishlist toggling.
+- **Transactional Checkout & Inventory Integrity:** Atomic order creation (`transaction.atomic`) with sorted row-level stock locking (`select_for_update`), per-product quantity aggregation across sizes, server-side `Decimal` pricing and shipping calculation (₹199 under ₹4,999; free at ₹4,999+), Razorpay HMAC signature verification, automatic refund fallback on stock conflict, and post-order cart clearing.
+- **Persistent Multi-Size Cart & Wishlist Sync:** Zustand state management synced with PostgreSQL cart/wishlist endpoints, size-aware cart uniqueness `(cart, product, size)`, guest-to-user cart merge on login, unified `discount_price || price` calculations, and idempotent wishlist toggling.
 - **JWT Authentication & API Security:** `SimpleJWT` token authentication with automatic frontend `401` logout interceptor, DRF rate throttling on AI endpoints, and environment-isolated secrets.
-- **Cloud Media & Docs:** Automated product media delivery via **Cloudinary** and interactive OpenAPI documentation via **drf-yasg (Swagger & ReDoc)**.
+- **Cloud Media, Docs & CI:** Automated product media delivery via **Cloudinary**, interactive OpenAPI documentation via **drf-yasg (Swagger & ReDoc)**, and automated **GitHub Actions CI** running backend tests and frontend production builds.
 
 ---
 
@@ -46,7 +46,7 @@ A production-deployed luxury fashion & lifestyle e-commerce platform inspired by
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/abhisheksharma-it/as_store.git
+git clone [https://github.com/abhisheksharma-it/as_store.git](https://github.com/abhisheksharma-it/as_store.git)
 cd as_store
 ```
 
@@ -78,10 +78,15 @@ Backend runs at `http://127.0.0.1:8000` (Swagger UI at `http://127.0.0.1:8000/sw
 ```bash
 cd ../frontend
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-Frontend runs at `http://localhost:5173`. Set `VITE_API_BASE_URL=http://127.0.0.1:8000` in `frontend/.env` for local backend targeting.
+Update `frontend/.env` with:
+- `VITE_API_BASE_URL=http://127.0.0.1:8000` (local Django backend URL)
+- `VITE_RAZORPAY_KEY_ID=rzp_test_xxxxxxxx` (Razorpay test key ID for checkout)
+
+Frontend runs at `http://localhost:5173`.
 
 ---
 
@@ -92,10 +97,11 @@ Frontend runs at `http://localhost:5173`. Set `VITE_API_BASE_URL=http://127.0.0.
 | `POST` | `/api/accounts/register/` | Register a new customer account |
 | `POST` | `/api/token/` | Obtain JWT access & refresh tokens |
 | `GET` | `/api/catalog/latest-products/` | Fetch curated storefront products |
-| `GET/POST` | `/api/cart/` | Retrieve or mutate persistent user cart |
+| `GET/POST` | `/api/cart/` | Retrieve or add multi-size items to persistent cart |
 | `POST` | `/api/wishlist/toggle/` | Idempotent add/remove product from wishlist |
-| `POST` | `/api/orders/create/` | Create COD / Razorpay order with stock validation |
-| `POST` | `/api/orders/verify-payment/` | Verify Razorpay signature and confirm order |
+| `POST` | `/api/orders/checkout/` | Create COD / online order with aggregated stock locking |
+| `POST` | `/api/orders/payment/initiate/` | Create Razorpay order with server-calculated amount |
+| `POST` | `/api/orders/payment/verify/` | Verify Razorpay HMAC signature and finalize order |
 | `POST` | `/api/orders/ai-stylist/` | Text & outfit-photo AI stylist recommendations |
 
 ---

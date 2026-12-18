@@ -1,45 +1,29 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCartStore } from '../store/cartStore';
+import { calculateShippingFee, getEffectivePrice } from '../utils/pricing';
+import CheckoutSummary from '../components/ui/CheckoutSummary';
 import api from '../api';
-
-const parsePrice = (priceVal) => {
-  if (!priceVal) return 0;
-  const num = parseFloat(String(priceVal).replace(/[^0-9.-]+/g, ""));
-  return isNaN(num) ? 0 : num;
-};
-
-// FIX: Helper function to strictly prioritize discount price over regular price
-const getEffectivePrice = (item) => {
-  return (
-    item.product?.discount_price ||
-    item.product?.price ||
-    item.discount_price ||
-    item.price
-  );
-};
 
 const Checkout = () => {
   const navigate = useNavigate();
-  const { cart, clearCart, fetchCart } = useCartStore(); 
+  const { cart, clearCart, fetchCart } = useCartStore();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
-  
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [manualAddress, setManualAddress] = useState({
-    full_name: 'Abhishek Sharma',
+    full_name: '',
     address_line: '',
     city: '',
     state: '',
     country: 'India',
     pincode: '',
-    phone_number: ''
+    phone_number: '',
   });
-
-  const [paymentMethod, setPaymentMethod] = useState('UPI'); 
+  const [paymentMethod, setPaymentMethod] = useState('UPI');
 
   useEffect(() => {
     const syncGuestCart = async () => {
@@ -50,18 +34,15 @@ const Checkout = () => {
             await api.post('cart/', {
               product_id: item.product_id || item.product?.id || item.id,
               size: item.size || 'Standard',
-              quantity: item.quantity || 1
+              quantity: item.quantity || 1,
             });
           }
           localStorage.removeItem('guest_cart');
-          await fetchCart();
         } catch (err) {
-          console.error("Failed to sync guest cart:", err);
-          await fetchCart();
+          console.error('Failed to sync guest cart:', err);
         }
-      } else {
-        await fetchCart();
       }
+      await fetchCart();
     };
     syncGuestCart();
   }, [fetchCart]);
@@ -70,29 +51,30 @@ const Checkout = () => {
     const getAddresses = async () => {
       try {
         const res = await api.get('orders/address/');
-        const data = Array.isArray(res.data) ? res.data : (res.data.results || []);
+        const data = Array.isArray(res.data) ? res.data : res.data.results || [];
         setSavedAddresses(data);
         if (data.length > 0) {
           setSelectedAddressId(data[0].id);
         } else {
-          setIsAddingNew(true); 
+          setIsAddingNew(true);
         }
       } catch (err) {
-        console.error("Error fetching addresses in checkout:", err);
+        console.error('Error fetching addresses in checkout:', err);
       }
     };
     getAddresses();
   }, []);
 
-  // FIX: Using effective price for Cart Total calculation
-  const cartTotal = cart.reduce((total, item) => {
-    const actualPrice = getEffectivePrice(item);
-    return total + (parsePrice(actualPrice) * (item.quantity || 1));
-  }, 0);
+  const cartTotal = cart.reduce(
+    (total, item) => total + getEffectivePrice(item) * Number(item.quantity || 1),
+    0
+  );
+  const shippingFee = calculateShippingFee(cartTotal);
+  const finalTotal = cartTotal + shippingFee;
 
   const handleManualInputChange = (e) => {
     const { name, value } = e.target;
-    setManualAddress({ ...manualAddress, [name]: value });
+    setManualAddress((prev) => ({ ...prev, [name]: value }));
   };
 
   const handlePlaceOrder = async (e) => {
@@ -100,19 +82,14 @@ const Checkout = () => {
     setLoading(true);
     setError(null);
 
-    // FIX: Using effective price for the Order Items payload
-    const orderItems = cart.map(item => {
-      const actualPrice = getEffectivePrice(item);
-      return {
-        product_id: item.product?.id || item.product_id || item.id,
-        quantity: item.quantity || 1,
-        price: parsePrice(actualPrice),
-        size: item.size || 'Standard' 
-      };
-    });
+    const orderItems = cart.map((item) => ({
+      product_id: item.product?.id || item.product_id || item.id,
+      quantity: Number(item.quantity || 1),
+      size: item.size || 'Standard',
+    }));
 
-    if (cartTotal === 0) {
-      setError("Error: Order total is ₹0. Please remove items and try again.");
+    if (cartTotal <= 0) {
+      setError('Error: Order total is ₹0. Please refresh your bag and try again.');
       setLoading(false);
       return;
     }
@@ -122,100 +99,127 @@ const Checkout = () => {
 
       if (isAddingNew || savedAddresses.length === 0) {
         const addressResponse = await api.post('orders/address/', manualAddress);
-        finalAddressId = addressResponse.data.id || addressResponse.data.data?.id; 
+        finalAddressId = addressResponse.data.id || addressResponse.data.data?.id;
       }
 
-      if (!finalAddressId) throw new Error("Please provide a valid delivery address.");
+      if (!finalAddressId) throw new Error('Please provide a valid delivery address.');
 
       const orderResponse = await api.post('orders/checkout/', {
         address_id: finalAddressId,
         items: orderItems,
-        payment_method: paymentMethod 
+        payment_method: paymentMethod,
       });
       const orderId = orderResponse.data.order.id;
 
       if (paymentMethod === 'COD') {
         clearCart();
-        alert("Order Placed Successfully via Cash on Delivery!");
+        alert('Order Placed Successfully via Cash on Delivery!');
         navigate('/account');
-        return; 
+        return;
       }
 
-      const initResponse = await api.post('orders/payment/initiate/', {
-        order_id: orderId
-      });
-      
-      const mockRazorpayId = initResponse.data.razorpay_order_id;
-      
+      const initResponse = await api.post('orders/payment/initiate/', { order_id: orderId });
+      const selectedAddr = savedAddresses.find((a) => a.id === finalAddressId);
+
       const options = {
-          key: import.meta.env.VITE_RAZORPAY_KEY_ID, 
-          amount: initResponse.data.amount, 
-          currency: "INR",
-          name: "A&S Store",
-          description: "Order Payment",
-          order_id: mockRazorpayId, 
-          handler: async function (response) {
-              try {
-                  await api.post('orders/payment/verify/', {
-                      razorpay_order_id: response.razorpay_order_id,
-                      razorpay_payment_id: response.razorpay_payment_id,
-                      razorpay_signature: response.razorpay_signature,
-                      status: 'success' 
-                  });
-                  clearCart();
-                  alert("Payment Successful!"); 
-                  navigate('/account'); 
-              } catch (verifyErr) {
-                  alert("Payment verification failed at backend.");
-              }
-          },
-          prefill: {
-              name: isAddingNew ? manualAddress.full_name : "Customer",
-              contact: isAddingNew ? manualAddress.phone_number : ""
-          },
-          theme: { color: "#000000" }
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: initResponse.data.amount,
+        currency: 'INR',
+        name: 'A&S Store',
+        description: 'Order Payment',
+        order_id: initResponse.data.razorpay_order_id,
+        handler: async (response) => {
+          try {
+            await api.post('orders/payment/verify/', {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            clearCart();
+            alert('Payment Successful!');
+            navigate('/account');
+          } catch (verifyErr) {
+            alert(verifyErr.response?.data?.error || 'Payment verification failed at backend.');
+          }
+        },
+        prefill: {
+          name: isAddingNew ? manualAddress.full_name : selectedAddr?.full_name || 'Customer',
+          contact: isAddingNew ? manualAddress.phone_number : selectedAddr?.phone_number || '',
+        },
+        theme: { color: '#000000' },
       };
 
       const rzp1 = new window.Razorpay(options);
-      rzp1.on('payment.failed', function (response){
-          alert("Payment failed or cancelled. Please try again.");
+      rzp1.on('payment.failed', () => {
+        alert('Payment failed or cancelled. Please try again.');
       });
       rzp1.open();
-      
     } catch (err) {
-      setError(err.message || err.response?.data?.error || 'Failed to process order.');
+      setError(err.response?.data?.error || err.message || 'Failed to process order.');
     } finally {
       setLoading(false);
     }
   };
 
-  if (cart.length === 0) return <div className="pt-32 pb-20 text-center text-white min-h-screen"><p>Your bag is empty.</p></div>;
+  if (cart.length === 0) {
+    return (
+      <div className="pt-32 pb-20 text-center text-white min-h-screen">
+        <p className="text-xs uppercase tracking-[0.2em] text-neutral-400">Your bag is empty.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen pt-24 pb-20 text-white max-w-[1200px] mx-auto px-4 md:px-8">
       <h1 className="text-2xl font-light tracking-[0.2em] uppercase mb-12 text-center">Checkout</h1>
-      
-      {error && <div className="bg-red-900/50 border border-red-500 text-red-200 text-xs p-4 mb-8 tracking-wide text-center">{error}</div>}
+
+      {error && (
+        <div className="bg-red-900/50 border border-red-500 text-red-200 text-xs p-4 mb-8 tracking-wide text-center">
+          {error}
+        </div>
+      )}
 
       <div className="flex flex-col lg:flex-row gap-16">
-        
         <div className="w-full lg:w-2/3">
           <form onSubmit={handlePlaceOrder}>
-            
             <h2 className="text-sm tracking-widest uppercase mb-8 border-b border-white/10 pb-4">Delivery Options</h2>
             <div className="space-y-4 mb-12">
               {savedAddresses.map((addr) => (
-                <label key={addr.id} className={`block border p-6 cursor-pointer transition-colors ${selectedAddressId === addr.id && !isAddingNew ? 'border-white bg-white/5' : 'border-neutral-800 hover:border-neutral-600'}`} onClick={() => setIsAddingNew(false)}>
+                <label
+                  key={addr.id}
+                  onClick={() => {
+                    setSelectedAddressId(addr.id);
+                    setIsAddingNew(false);
+                  }}
+                  className={`block border p-6 cursor-pointer transition-colors ${
+                    selectedAddressId === addr.id && !isAddingNew
+                      ? 'border-white bg-white/5'
+                      : 'border-neutral-800 hover:border-neutral-600'
+                  }`}
+                >
                   <div className="flex items-start gap-4">
-                    <input type="radio" name="delivery_address" checked={selectedAddressId === addr.id && !isAddingNew} readOnly className="mt-1 accent-white" />
+                    <input
+                      type="radio"
+                      name="delivery_address"
+                      checked={selectedAddressId === addr.id && !isAddingNew}
+                      readOnly
+                      className="mt-1 accent-white"
+                    />
                     <div>
                       <p className="text-xs font-bold uppercase tracking-widest mb-1">{addr.full_name}</p>
-                      <p className="text-xs text-gray-400">{addr.address_line}, {addr.city}, {addr.state} {addr.pincode}</p>
+                      <p className="text-xs text-gray-400">
+                        {addr.address_line}, {addr.city}, {addr.state} {addr.pincode}
+                      </p>
                     </div>
                   </div>
                 </label>
               ))}
-              <label className={`block border p-6 cursor-pointer transition-colors ${isAddingNew ? 'border-white bg-white/5' : 'border-neutral-800 hover:border-neutral-600'}`} onClick={() => setIsAddingNew(true)}>
+              <label
+                onClick={() => setIsAddingNew(true)}
+                className={`block border p-6 cursor-pointer transition-colors ${
+                  isAddingNew ? 'border-white bg-white/5' : 'border-neutral-800 hover:border-neutral-600'
+                }`}
+              >
                 <div className="flex items-center gap-4">
                   <input type="radio" name="delivery_address" checked={isAddingNew} readOnly className="accent-white" />
                   <span className="text-xs font-bold uppercase tracking-widest">+ Add New Address</span>
@@ -240,100 +244,70 @@ const Checkout = () => {
                   <input required type="text" name="address_line" value={manualAddress.address_line} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" />
                 </div>
                 <div className="grid grid-cols-3 gap-6">
-                  <div><label className="block text-[10px] uppercase text-gray-400 mb-2">City *</label><input required type="text" name="city" value={manualAddress.city} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" /></div>
-                  <div><label className="block text-[10px] uppercase text-gray-400 mb-2">State *</label><input required type="text" name="state" value={manualAddress.state} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" /></div>
-                  <div><label className="block text-[10px] uppercase text-gray-400 mb-2">PIN Code *</label><input required type="text" name="pincode" value={manualAddress.pincode} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" /></div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-gray-400 mb-2">City *</label>
+                    <input required type="text" name="city" value={manualAddress.city} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-gray-400 mb-2">State *</label>
+                    <input required type="text" name="state" value={manualAddress.state} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-gray-400 mb-2">PIN Code *</label>
+                    <input required type="text" name="pincode" value={manualAddress.pincode} onChange={handleManualInputChange} className="w-full bg-transparent border-b border-white/20 pb-2 text-sm focus:outline-none focus:border-white" />
+                  </div>
                 </div>
               </div>
             )}
 
             <h2 className="text-sm tracking-widest uppercase mb-8 border-b border-white/10 pb-4">Payment</h2>
             <p className="text-[10px] text-gray-400 tracking-widest uppercase mb-6">How would you like to pay?</p>
-            
+
             <div className="space-y-0 border-t border-white/10">
-              <label className="flex items-center justify-between p-6 border-b border-white/10 cursor-pointer hover:bg-white/5 transition-colors" onClick={() => setPaymentMethod('UPI')}>
-                <div className="flex items-center gap-4">
-                  <input type="radio" name="payment_method" checked={paymentMethod === 'UPI'} readOnly className="accent-white" />
-                  <span className="font-bold text-xs tracking-widest uppercase">UPI</span>
-                </div>
-                <span className="text-[10px] text-gray-500 uppercase">Supports instant refund</span>
-              </label>
-
-              <label className="flex items-center justify-between p-6 border-b border-white/10 cursor-pointer hover:bg-white/5 transition-colors" onClick={() => setPaymentMethod('CARD')}>
-                <div className="flex items-center gap-4">
-                  <input type="radio" name="payment_method" checked={paymentMethod === 'CARD'} readOnly className="accent-white" />
-                  <span className="font-bold text-xs tracking-widest uppercase">Card</span>
-                </div>
-                <div className="flex gap-2">
-                  <span className="text-[10px] bg-white text-black px-1 font-bold rounded-sm">VISA</span>
-                  <span className="text-[10px] bg-white text-black px-1 font-bold rounded-sm">MC</span>
-                </div>
-              </label>
-
-              <label className="flex items-center justify-between p-6 border-b border-white/10 cursor-pointer hover:bg-white/5 transition-colors" onClick={() => setPaymentMethod('NETBANKING')}>
-                <div className="flex items-center gap-4">
-                  <input type="radio" name="payment_method" checked={paymentMethod === 'NETBANKING'} readOnly className="accent-white" />
-                  <span className="font-bold text-xs tracking-widest uppercase">Netbanking</span>
-                </div>
-              </label>
-
-              <label className="flex items-center justify-between p-6 border-b border-white/10 cursor-pointer hover:bg-white/5 transition-colors" onClick={() => setPaymentMethod('COD')}>
-                <div className="flex items-center gap-4">
-                  <input type="radio" name="payment_method" checked={paymentMethod === 'COD'} readOnly className="accent-white" />
-                  <span className="font-bold text-xs tracking-widest uppercase">Cash on Delivery</span>
-                </div>
-                <span className="text-[10px] text-gray-500 uppercase">Pay in cash at time of receiving</span>
-              </label>
+              {[
+                { id: 'UPI', label: 'UPI', note: 'Supports instant refund' },
+                { id: 'CARD', label: 'Card', badges: ['VISA', 'MC'] },
+                { id: 'NETBANKING', label: 'Netbanking' },
+                { id: 'COD', label: 'Cash on Delivery', note: 'Pay in cash at time of receiving' },
+              ].map((method) => (
+                <label
+                  key={method.id}
+                  onClick={() => setPaymentMethod(method.id)}
+                  className="flex items-center justify-between p-6 border-b border-white/10 cursor-pointer hover:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-4">
+                    <input type="radio" name="payment_method" checked={paymentMethod === method.id} readOnly className="accent-white" />
+                    <span className="font-bold text-xs tracking-widest uppercase">{method.label}</span>
+                  </div>
+                  {method.note && <span className="text-[10px] text-gray-500 uppercase">{method.note}</span>}
+                  {method.badges && (
+                    <div className="flex gap-2">
+                      {method.badges.map((b) => (
+                        <span key={b} className="text-[10px] bg-white text-black px-1 font-bold rounded-sm">{b}</span>
+                      ))}
+                    </div>
+                  )}
+                </label>
+              ))}
             </div>
 
-            <button type="submit" disabled={loading} className="w-full bg-white text-black py-4 text-xs font-bold uppercase tracking-[0.2em] hover:bg-gray-200 transition-colors disabled:bg-white/50 mt-12">
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-white text-black py-4 text-xs font-bold uppercase tracking-[0.2em] hover:bg-gray-200 transition-colors disabled:bg-white/50 mt-12"
+            >
               {paymentMethod === 'COD' ? 'Complete Purchase' : 'Proceed to Pay'}
             </button>
           </form>
         </div>
 
         <div className="w-full lg:w-1/3">
-          <div className="bg-[#0a0a0a] p-8 border border-white/10 sticky top-32">
-            <h2 className="text-sm tracking-widest uppercase mb-6">Order Summary</h2>
-            <div className="space-y-4 mb-6 max-h-[300px] overflow-y-auto pr-2">
-              {cart.map((item, index) => {
-                const pImage = item.product?.image_url || item.product?.image || item.image;
-                const pName = item.product?.title || item.product?.name || item.name;
-                // FIX: Using effective price for individual item display
-                const pPrice = getEffectivePrice(item);
-                return (
-                  <div key={index} className="flex justify-between items-center text-sm font-light">
-                    <div className="flex items-center gap-3">
-                       <img src={pImage} alt="product" className="w-10 h-14 object-cover" />
-                       <div>
-                         <p className="text-gray-300 text-xs">{pName}</p>
-                         <p className="text-[10px] text-gray-500 mt-1">QTY: {item.quantity}</p>
-                       </div>
-                    </div>
-                    <span>₹{parsePrice(pPrice)}</span>
-                  </div>
-                );
-              })}
-            </div>
-            
-            <div className="border-t border-white/10 pt-6 space-y-3">
-               <div className="flex justify-between text-xs text-gray-400 uppercase tracking-widest">
-                 <span>Order Value</span>
-                 <span>₹{cartTotal.toFixed(2)}</span>
-               </div>
-               <div className="flex justify-between text-xs text-gray-400 uppercase tracking-widest">
-                 <span>Delivery Fee</span>
-                 <span className="text-green-400">FREE</span>
-               </div>
-            </div>
-
-            <div className="border-t border-white/10 mt-6 pt-6">
-              <div className="flex justify-between items-center text-lg font-bold">
-                <span className="text-xs tracking-widest uppercase">Total</span>
-                <span>₹{cartTotal.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
+          <CheckoutSummary
+            cart={cart}
+            subtotal={cartTotal}
+            shippingFee={shippingFee}
+            finalTotal={finalTotal}
+          />
         </div>
       </div>
     </div>
