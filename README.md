@@ -22,7 +22,7 @@ A production-deployed luxury fashion & lifestyle e-commerce platform inspired by
 
 ## Key Features & Engineering Highlights
 
-- **AI Visual Stylist & Outfit Lens:** Integrated with **Groq API** (`openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback) and server-side **Pillow (`PIL`) RGB palette extraction** to analyze uploaded outfit photos and return budget-aware, complementary catalog recommendations in strict JSON.
+- **AI Visual Stylist & Outfit Lens:** Integrated with **Groq API** (`openai/gpt-oss-20b` with `openai/gpt-oss-120b` fallback) and server-side **Pillow (`PIL`) RGB palette extraction** to analyze uploaded outfit photos and return budget-aware, complementary catalog recommendations in strict JSON.
 - **Transactional Checkout & Inventory Integrity:** Atomic order creation with database-level stock locking, Razorpay HMAC payment signature verification, automatic cart clearing on order confirmation, and order history tracking.
 - **Persistent Cart & Wishlist Sync:** Zustand state management synced with PostgreSQL cart/wishlist endpoints, accurate `discount_price || price` calculations across UI and backend, and idempotent wishlist toggling.
 - **JWT Authentication & API Security:** `SimpleJWT` token authentication with automatic frontend `401` logout interceptor, DRF rate throttling on AI endpoints, and environment-isolated secrets.
@@ -37,7 +37,7 @@ A production-deployed luxury fashion & lifestyle e-commerce platform inspired by
 | **Frontend** | React.js (Vite), Tailwind CSS v4, Zustand, React Router, Axios, Lucide React |
 | **Backend** | Python, Django, Django REST Framework, SimpleJWT, Gunicorn, Pillow, drf-yasg |
 | **Database & Storage** | PostgreSQL (Neon), Cloudinary |
-| **Payments & AI** | Razorpay Payment Gateway, Groq API (`openai/gpt-oss-20b` / `qwen/qwen3.8-27b`) |
+| **Payments & AI** | Razorpay Payment Gateway, Groq API (`openai/gpt-oss-20b` / `openai/gpt-oss-120b`) |
 | **Deployment** | Render (Static Site + Python Web Service) |
 
 ---
@@ -46,7 +46,7 @@ A production-deployed luxury fashion & lifestyle e-commerce platform inspired by
 
 ### 1. Clone the Repository
 ```bash
-git clone [https://github.com/abhisheksharma-it/as_store.git](https://github.com/abhisheksharma-it/as_store.git)
+git clone https://github.com/abhisheksharma-it/as_store.git
 cd as_store
 ```
 

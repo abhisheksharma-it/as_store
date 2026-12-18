@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 import os
 import re
 import urllib.error
@@ -12,10 +13,12 @@ try:
 except ImportError:
     Image = None
 
+logger = logging.getLogger(__name__)
+
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODELS = [
     os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b"),
-    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
 ]
 
 
@@ -69,7 +72,7 @@ def extract_image_visual_cues(image_base64):
             f"Overall palette tone: {tone}."
         )
     except Exception as exc:
-        print("Visual cue extraction skipped:", repr(exc))
+        logger.warning("Visual cue extraction skipped: %r", exc)
         return ""
 
 
@@ -96,7 +99,7 @@ def _parse_ai_json(raw_text):
 
 def query_groq_stylist(prompt, llm_catalog, visual_cues, api_key):
     if not api_key:
-        print("Stylist Warning: GROQ_API_KEY is not configured.")
+        logger.warning("GROQ_API_KEY is not configured.")
         return None, []
 
     system_msg = (
@@ -143,9 +146,9 @@ def query_groq_stylist(prompt, llm_catalog, visual_cues, api_key):
                     return reply, rec_ids
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="ignore")
-            print(f"Groq AI HTTP {exc.code} ({model}): {err_body}")
+            logger.error("Groq AI HTTP %s (%s): %s", exc.code, model, err_body)
         except Exception as exc:
-            print(f"Groq AI Error ({model}):", repr(exc))
+            logger.error("Groq AI Error (%s): %r", model, exc)
 
     return None, []
 
